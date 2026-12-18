@@ -1090,20 +1090,24 @@ impl<T> Permit<'_, T> {
         inner.log.publish(&mut unretained, Arc::new);
         this.shared = None;
         inner.send_waiters.reserved -= 1;
-        if !inner.log.has_receivers() {
-            debug_assert!(inner.waiters.is_empty());
-            let sender_waker = inner.send_waiters.waiters.notify_one();
+        let sender_waker = if !inner.log.has_receivers() {
+            inner.send_waiters.waiters.notify_one()
+        } else {
+            None
+        };
+        if !inner.waiters.is_empty() {
+            let mut wakers = WakerBatch::new();
+            inner.waiters.drain_into(&mut wakers);
             drop(inner);
             if let Some(waker) = sender_waker {
                 waker.wake();
             }
-        } else if !inner.waiters.is_empty() {
-            let mut wakers = WakerBatch::new();
-            inner.waiters.drain_into(&mut wakers);
-            drop(inner);
             wakers.wake_all();
         } else {
             drop(inner);
+            if let Some(waker) = sender_waker {
+                waker.wake();
+            }
         }
         drop(unretained);
     }

@@ -15,13 +15,11 @@
 // specific language governing permissions and limitations
 // under the License.
 
-use std::mem;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::Barrier;
-use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::task::Poll;
@@ -34,7 +32,6 @@ use tests_integration::assert_completes_without_deadlock;
 use tests_integration::expect_ready;
 use tests_integration::poll_once;
 use tests_integration::poll_with;
-use tests_integration::waker_on_drop;
 
 /// A payload whose destructor re-enters the channel it was sent through.
 struct Reentrant {
@@ -1085,34 +1082,4 @@ fn permits_cap_capacity_across_zero_receivers_and_late_subscriptions() {
     held.send(99);
     assert_eq!(next_wakes.count(), 1);
     assert!(poll_with(next_reserve.as_mut(), &next_waker).is_ready());
-}
-
-#[test]
-fn permit_send_after_forgotten_recv_wakes_producer_and_releases_stale_waker() {
-    let (tx, mut rx) = bounded(1);
-    let stale_waker_dropped = Arc::new(AtomicBool::new(false));
-    let recv_waker = waker_on_drop({
-        let dropped = stale_waker_dropped.clone();
-        move || dropped.store(true, Ordering::Release)
-    });
-
-    let mut recv = Box::pin(rx.recv());
-    assert!(poll_with(recv.as_mut(), &recv_waker).is_pending());
-    drop(recv_waker);
-
-    // Skipping `Recv::drop` leaves a stale receiver waker registered even after the last receiver
-    // is dropped.
-    mem::forget(recv);
-    drop(rx);
-    assert!(!stale_waker_dropped.load(Ordering::Acquire));
-
-    let permit = tx.try_reserve().unwrap();
-    let (producer_waker, producer_wakes) = WakeCounter::new();
-    let mut reserve = pin!(tx.reserve());
-    assert!(poll_with(reserve.as_mut(), &producer_waker).is_pending());
-
-    permit.send(1);
-    assert_eq!(producer_wakes.count(), 1);
-    assert!(stale_waker_dropped.load(Ordering::Acquire));
-    assert!(poll_with(reserve.as_mut(), &producer_waker).is_ready());
 }

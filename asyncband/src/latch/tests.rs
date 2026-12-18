@@ -57,3 +57,18 @@ fn arrive_wakes_outside_waiter_lock() {
         "wake callback must run after releasing the waiter lock"
     );
 }
+
+#[test]
+fn drop_wait_after_zero_skips_waiter_lock() {
+    let latch = Latch::new(1);
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut wait = Box::pin(latch.wait());
+    assert!(wait.as_mut().poll(&mut cx).is_pending());
+
+    latch.count_down();
+
+    // Holding the waiter lock deadlocks if dropping the completed wait tries to acquire it.
+    let waiters = latch.waiters.lock();
+    drop(wait);
+    drop(waiters);
+}

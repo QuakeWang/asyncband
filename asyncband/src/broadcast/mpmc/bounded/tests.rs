@@ -188,7 +188,8 @@ fn permit_send_after_forgotten_recv_wakes_producer_and_releases_stale_waker() {
     let recv_waker = Waker::from(Arc::new(DropWaker(stale_waker_dropped.clone())));
     let mut recv_cx = Context::from_waker(&recv_waker);
 
-    // Use the stack-allocated `Unpin` `Recv` so forgetting it does not leak a heap `Box` under Miri.
+    // Use the stack-allocated `Unpin` `Recv` so forgetting it does not leak a heap `Box` under
+    // Miri.
     let mut recv = rx.wait_next();
     assert!(Pin::new(&mut recv).poll(&mut recv_cx).is_pending());
     drop(recv_waker);
